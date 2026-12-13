@@ -69,6 +69,10 @@ if(isAdmin){try{const sn=await getDoc(fDoc(fdb,'admins/'+uid));if(!sn.exists())t
 const P=s=>s.docs?s.docs.map(d=>({id:d.id,...d.data()})):[];
 let ft='mc',endedKey='',loaded=false,mode='singolo',nick='',err='',tab='live',sel=null,now=Date.now(),rooms=[],qs=[],players=[],me=null,claimed=false,first=true,pv=1,pEnd='';
 const key=n=>n.toLowerCase().replace(/[^a-z0-9]/g,'')||'x';
+const sha=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const mkPw=async p=>{const ps=Math.random().toString(36).slice(2,10)+Date.now().toString(36);return {ps,pw:await sha(ps+':'+p)}};
+let joinId='',jerr='';
+function pwBox(R){return `<div class="card row" style="align-items:center"><div>🔑 Password stanza: <b>${esc(ls.get('qpw_'+R.id)||(R.pw?'impostata (non visibile su questo dispositivo)':'nessuna'))}</b></div><button class="s" id="cpw" style="flex:0 0 auto">Cambia</button></div>`}
 const meRef=db.doc('players/'+uid);
 const S=()=>rooms.find(r=>r.id===(isAdmin?sel:(me&&me.room)));
 const THEMES={
@@ -180,8 +184,8 @@ async function buzz(){const R=S();if(!R||R.kind!=='pulsantone'||R.phase!=='play'
 function isFull(r,m){if(r.kind!=='pulsantone')return false;const g=m==='gruppo',n=players.filter(p=>p.room===r.id&&(p.mode==='gruppo')===g).length,mx=g?r.maxGroups:r.maxSingles;return mx>0&&n>=mx}
 function capTxt(r){const s=players.filter(p=>p.room===r.id&&p.mode!=='gruppo').length,g=players.filter(p=>p.room===r.id&&p.mode==='gruppo').length;return `👤 Singoli ${s}${r.maxSingles>0?'/'+r.maxSingles:''} · 👥 Gruppi ${g}${r.maxGroups>0?'/'+r.maxGroups:''}`}
 function roomCard(r){const pu=r.kind==='pulsantone',full=isFull(r,me.mode);
- return `<div class="card"><b>${pu?'🔴 ':''}${esc(r.name)}</b><div class="mu">${PH[r.phase]||''} · ${pu?capTxt(r):players.filter(p=>p.room===r.id).length+' partecipanti'}</div><button data-r="${r.id}" ${(r.phase==='end'||full)?'disabled':''} style="width:100%;margin-top:8px">${full?'Al completo':'Entra'}</button></div>`}
-function pulsNew(){return `<div class="card"><b>🔴 Nuova stanza Pulsantone</b><div class="mu">Un pulsante gigante: chi preme per primo risponde. Lascia vuoti i limiti per non porre restrizioni.</div><input id="pn" maxlength="40" placeholder="Nome stanza (es. Pulsantone finale)"><div class="row"><div><div class="mu">Max giocatori singoli</div><input id="pms" type="number" min="1" placeholder="illimitati"></div><div><div class="mu">Max gruppi</div><input id="pmg" type="number" min="1" placeholder="illimitati"></div></div><button id="pa0" class="g" style="width:100%;margin-top:6px">Crea Pulsantone</button></div>`}
+ return `<div class="card"><b>${pu?'🔴 ':''}${esc(r.name)}</b><div class="mu">${PH[r.phase]||''} · ${pu?capTxt(r):players.filter(p=>p.room===r.id).length+' partecipanti'}</div>${joinId===r.id&&r.pw?`<input id="jpw" type="password" autocomplete="off" placeholder="Password della stanza" style="margin-top:8px">${jerr?`<p style="color:var(--red);margin:4px 0">${esc(jerr)}</p>`:''}<div class="row"><button data-jok="${r.id}">Conferma</button><button class="s" data-jno="1">Annulla</button></div>`:`<button data-r="${r.id}" ${(r.phase==='end'||full)?'disabled':''} style="width:100%;margin-top:8px">${full?'Al completo':(r.pw?'🔒 Entra':'Entra')}</button>`}</div>`}
+function pulsNew(){return `<div class="card"><b>🔴 Nuova stanza Pulsantone</b><div class="mu">Un pulsante gigante: chi preme per primo risponde. Lascia vuoti i limiti per non porre restrizioni.</div><input id="pn" maxlength="40" placeholder="Nome stanza (es. Pulsantone finale)"><input id="ppw" autocomplete="off" placeholder="Password della stanza (obbligatoria)"><div class="row"><div><div class="mu">Max giocatori singoli</div><input id="pms" type="number" min="1" placeholder="illimitati"></div><div><div class="mu">Max gruppi</div><input id="pmg" type="number" min="1" placeholder="illimitati"></div></div><button id="pa0" class="g" style="width:100%;margin-top:6px">Crea Pulsantone</button></div>`}
 function orderHtml(R,bz){return bz.length>1?'<div class="card"><b>Ordine di prenotazione</b>'+bz.map((b,i)=>`<div>${i+1}. ${dot(R,b.id)}${esc(b.name)}</div>`).join('')+'</div>':''}
 function statBox(R,id){const c=pscore(R,id),b=v=>`<b style="font-size:26px">${v}</b>`;return `<div class="row" style="text-align:center"><div class="card"><div class="mu">✅ Giuste</div>${b(c.k||0)}</div><div class="card"><div class="mu">❌ Sbagliate</div>${b(c.e||0)}</div><div class="card"><div class="mu">⭐ Punteggio</div>${b(c.p||0)}</div></div>`}
 function qHtml(R,adm){const rq=roomQs(R),x=rq[R.idx];return `<div class="mu">Domanda ${R.idx+1}${rq.length?' di '+rq.length:''}</div>`+(x?`<h2 style="margin:4px 0">${esc(x.text)}</h2>`:'')+(adm&&x?`<div class="mu">Risposta: <b>${esc(ansOf(x))}</b></div>${x.hn?`<div class="mu">📝 ${esc(x.hn)}</div>`:''}`:'')}
@@ -326,10 +330,11 @@ function qCard(x,i){const t=x.type||'mc',ed=editId===x.id;
  return h+(t==='mc'?'':`<div class="mu">Risposte valide (una per riga):</div><textarea data-va="${x.id}" rows="3">${esc((x.answers||[]).join('\n'))}</textarea>`)+
  `<div class="row"><div><div class="mu">Punti se esatta</div><input type="number" min="0" data-f="pts:${x.id}" value="${x.pts||''}" placeholder="auto"></div><div><div class="mu">Tolti se sbagliata</div><input type="number" min="0" data-f="neg:${x.id}" value="${x.neg||''}" placeholder="0"></div></div>`+(t==='clues'?'':`<label class="mu"><input type="checkbox" data-sp="${x.id}" ${x.sp===false?'':'checked'} style="width:auto"> Bonus velocità</label>`)+
  `<div class="mu">Stanze:</div><input data-rs="${x.id}" value="${esc(x.rs!=null?(x.rs==='all'?'tutte':x.rs):'tutte')}" placeholder="Stanze: tutte oppure 1,3-4"><div class="row"><button class="s" data-mv="${x.id}:-1">▲</button><button class="s" data-mv="${x.id}:1">▼</button><button class="s" data-ed="${x.id}">✏️ Modifica</button><button class="s" data-del="${x.id}">Elimina</button></div></div>`}
- let h=tabs+`<div class="card"><b>Nuova stanza di gioco</b><input id="rn" placeholder="Nome stanza (es. Tavolo 1)"><select id="ro"><option value="same">Stesso ordine per tutti</option><option value="random">Ordine casuale per ogni utente</option></select><button id="ar" class="g">Crea stanza</button></div>`+pulsNew()+roomPick;
+ let h=tabs+`<div class="card"><b>Nuova stanza di gioco</b><input id="rn" placeholder="Nome stanza (es. Tavolo 1)"><input id="rpw" autocomplete="off" placeholder="Password della stanza (obbligatoria)"><select id="ro"><option value="same">Stesso ordine per tutti</option><option value="random">Ordine casuale per ogni utente</option></select><button id="ar" class="g">Crea stanza</button></div>`+pulsNew()+roomPick;
  if(!R)return h+'<div class="card mu">Crea o seleziona una stanza.</div>';
- if(R.kind==='pulsantone')return h+pulsAdmin(R,list);
+ if(R.kind==='pulsantone')return h+pwBox(R)+pulsAdmin(R,list);
  const ph=R.phase,rq=roomQs(R),xa=R.ord==='random'?null:curQ(R),nq=R.ord==='random'?null:(ph==='question'?rq[R.idx]:ph==='reveal'?rq[R.idx+1]:rq[0]);
+ h+=pwBox(R);
  h+=`<div class="card"><b>#${R.num||'–'} ${esc(R.name)}</b> — ${PH[ph]} ${ph==='question'||ph==='reveal'?`· domanda ${R.idx+1}/${rq.length}`:''}
  ${ph==='question'&&xa?`<div class="timer" id="tm">${Math.ceil(left(R,xa))}s</div>`:''}
  ${cfg(R,ph)}
@@ -362,7 +367,10 @@ function bind(){
  const on=(s,f)=>{const e=$(s);if(e)e.onclick=f},all=(s,f)=>app.querySelectorAll(s).forEach(b=>b.onclick=()=>f(b));
  on('#go',register);on('#lv',leave);
  on('#cr',()=>meRef.update({room:null,answers:{}}));
- all('[data-r]',b=>{const r=rooms.find(z=>z.id===b.dataset.r);if(!r)return;if(isFull(r,me.mode))return alert('Stanza al completo.');meRef.update({room:r.id,answers:{}})});
+ all('[data-r]',b=>{const r=rooms.find(z=>z.id===b.dataset.r);if(!r)return;if(isFull(r,me.mode))return alert('Stanza al completo.');if(r.pw){joinId=r.id;jerr='';render(true);return}meRef.update({room:r.id,answers:{}})});
+ all('[data-jok]',async b=>{const r=rooms.find(z=>z.id===b.dataset.jok);if(!r)return;if(isFull(r,me.mode))return alert('Stanza al completo.');const v=($('#jpw')||{}).value||'';if(await sha(r.ps+':'+v)!==r.pw){jerr='Password errata.';render(true);return}joinId='';jerr='';meRef.update({room:r.id,answers:{}})});
+ all('[data-jno]',()=>{joinId='';jerr='';render(true)});
+ {const jp=$('#jpw');if(jp){jp.focus();jp.onkeydown=e=>{if(e.key==='Enter'){const o=$('[data-jok]');if(o)o.click()}}}}
  all('[data-m]',b=>{nick=$('#nm').value;mode=b.dataset.m;err='';render()});
  all('[data-c]',b=>answer(+b.dataset.c));
  all('[data-t]',b=>{if(b.dataset.t==='x'){db.doc('admins/'+uid).delete().catch(()=>{});ls.set('qadm',null);isAdmin=false;tab='live';nick='';render();return}tab=b.dataset.t;render()});
@@ -393,7 +401,7 @@ function bind(){
  app.querySelectorAll('[data-va]').forEach(e=>e.onchange=()=>{const v=e.value.split('\n').map(x=>x.trim()).filter(Boolean);if(v.length)db.doc('questions/'+e.dataset.va).update({answers:v})});
  app.querySelectorAll('[data-rs]').forEach(e=>e.onchange=()=>{const v=normSpec(e.value);if(v==null){alert(BAD);return}db.doc('questions/'+e.dataset.rs).update({rs:v})});
  ch('#od',v=>setRoom({ord:v}));
- on('#ar',async()=>{const n=$('#rn').value.trim();if(!n)return;const r=await db.collection('rooms').add({name:n,createdAt:Date.now(),phase:'lobby',idx:0,startedAt:0,num:Math.max(0,...rooms.map(r=>r.num||0))+1,ord:$('#ro').value});sel=r.id;render()});
+ on('#ar',async()=>{const n=$('#rn').value.trim();if(!n)return;const pw0=$('#rpw').value.trim();if(!pw0)return alert('Scrivi la password della stanza.');const r=await db.collection('rooms').add({...(await mkPw(pw0)),name:n,createdAt:Date.now(),phase:'lobby',idx:0,startedAt:0,num:Math.max(0,...rooms.map(r=>r.num||0))+1,ord:$('#ro').value});ls.set('qpw_'+r.id,pw0);sel=r.id;render()});
  on('#aq',async()=>{const t=$('#qt').value.trim(),rs=normSpec($('#rs0').value),L=v=>v.split('\n').map(x=>x.trim()).filter(Boolean);
   if(!t)return alert('Scrivi la domanda.');if(rs==null)return alert(BAD);
   const pv=parseInt($('#pts').value),b={text:t,rs,type:ft};if(pv>0)b.pts=pv;{const hn=$('#hn').value.trim();if(hn)b.hn=hn}const nv=parseInt($('#neg').value);if(nv>0)b.neg=nv;if($('#sp')&&!$('#sp').checked)b.sp=false;
@@ -417,8 +425,9 @@ function bind(){
   for(const p of players){await db.doc('names/'+key(p.name)).delete().catch(()=>{});await db.doc('players/'+p.id).delete()}});
  {const e=$('#bz');if(e)e.onpointerdown=ev=>{ev.preventDefault();buzz()}}
  ch('#pp',v=>{pv=+v});ch('#prt',v=>setRoom({retry:v}));ch('#ptmode',v=>setRoom({tmode:v}));ch('#ptsec',v=>{const n=parseInt(v);setRoom({tsecs:n>=5?n:30})});
- on('#pa0',async()=>{const n=$('#pn').value.trim();if(!n)return alert('Scrivi il nome della stanza.');const a=parseInt($('#pms').value),g=parseInt($('#pmg').value);
-  const r=await db.collection('rooms').add({name:n,createdAt:Date.now(),phase:'lobby',idx:0,startedAt:0,num:Math.max(0,...rooms.map(r=>r.num||0))+1,ord:'same',kind:'pulsantone',maxSingles:a>0?a:0,maxGroups:g>0?g:0,round:0,st:'open',wrong:[],tleft:0,tstart:0,retry:'subito',tmode:'none',tsecs:30,col:{},sc:{}});sel=r.id;render(true)});
+ on('#pa0',async()=>{const n=$('#pn').value.trim();if(!n)return alert('Scrivi il nome della stanza.');const pw0=$('#ppw').value.trim();if(!pw0)return alert('Scrivi la password della stanza.');const a=parseInt($('#pms').value),g=parseInt($('#pmg').value);
+  const r=await db.collection('rooms').add({...(await mkPw(pw0)),name:n,createdAt:Date.now(),phase:'lobby',idx:0,startedAt:0,num:Math.max(0,...rooms.map(r=>r.num||0))+1,ord:'same',kind:'pulsantone',maxSingles:a>0?a:0,maxGroups:g>0?g:0,round:0,st:'open',wrong:[],tleft:0,tstart:0,retry:'subito',tmode:'none',tsecs:30,col:{},sc:{}});ls.set('qpw_'+r.id,pw0);sel=r.id;render(true)});
+ on('#cpw',async()=>{const v=prompt('Nuova password per la stanza (chi è già dentro resta dentro):');if(!v||!v.trim())return;await setRoom(await mkPw(v.trim()));ls.set('qpw_'+sel,v.trim());render(true)});
  on('#pgo',()=>{const R=S(),tm=R.tmode||'none';setRoom({phase:'play',idx:0,round:(R.round||0)+1,st:'open',wrong:[],tleft:tm==='none'?0:(R.tsecs||30)*1000,tstart:tm==='none'?0:Date.now()})});
  on('#pbok',()=>pmark(true));on('#pbko',()=>pmark(false));on('#pbn',()=>padv(S(),{}));
 }
