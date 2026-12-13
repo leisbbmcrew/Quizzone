@@ -1,0 +1,64 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Una stanza senza password segreta (stanze vecchie) è aperta.
+    // Una stanza con password richiede un documento roomAccess valido.
+    function roomOk(d, uid) {
+      return !('room' in d) || d.room == null ||
+        !exists(/databases/$(database)/documents/roomSecrets/$(d.room)) ||
+        (exists(/databases/$(database)/documents/roomAccess/$(d.room + '_' + uid)) &&
+         get(/databases/$(database)/documents/roomAccess/$(d.room + '_' + uid)).data.pwd
+           == get(/databases/$(database)/documents/roomSecrets/$(d.room)).data.pw);
+    }
+
+    match /questions/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /rooms/{id}     { allow read: if signedIn(); allow write: if isAdmin(); }
+
+    // Password delle stanze: solo l'admin le legge/scrive; le regole le confrontano.
+    match /roomSecrets/{rid} { allow read, write: if isAdmin(); }
+
+    // Prova di accesso: il giocatore la crea solo se la password è giusta.
+    match /roomAccess/{aid} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() || (signedIn() &&
+        request.resource.data.room is string &&
+        aid == request.resource.data.room + '_' + request.auth.uid &&
+        request.resource.data.pwd ==
+          get(/databases/$(database)/documents/roomSecrets/$(request.resource.data.room)).data.pw);
+    }
+
+    match /players/{uid} {
+      allow read: if signedIn();
+      allow delete: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && (isAdmin() ||
+        (request.auth.uid == uid && roomOk(request.resource.data, uid)));
+      allow update: if signedIn() && (isAdmin() ||
+        (request.auth.uid == uid && (
+          request.resource.data.get('room', null) == resource.data.get('room', null) ||
+          roomOk(request.resource.data, uid))));
+    }
+
+    match /names/{n} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && (request.resource.data.uid == request.auth.uid || isAdmin());
+      allow delete: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+
+    match /settings/{d} { allow read: if signedIn(); allow write: if isAdmin(); }
+
+    match /admins/{uid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid &&
+        request.resource.data.pin == get(/databases/$(database)/documents/config/secret).data.pin;
+    }
+
+    match /config/{d} { allow read, write: if false; }
+  }
+}
