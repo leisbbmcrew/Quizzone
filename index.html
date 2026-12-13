@@ -197,6 +197,7 @@ function pulsPlayer(R,list){
  if(!pl)msg='Aspetta che l\'host avvii il gioco…';
  else if(R.st==='timeout'||exp)msg='⏱ Tempo scaduto';
  else if(R.st==='exhausted')msg='Hanno sbagliato tutti: si passa avanti';
+ else if(R.st==='wait'&&R.verdict)msg=(R.verdict.ok?'✅ ':'❌ ')+esc(R.verdict.name)+(R.verdict.ok?' ha risposto correttamente':' ha sbagliato')+': aspetta che l\'host riparta';
  else if(w){const pos=bz.findIndex(b=>b.id===uid);msg=w.id===uid?(q?'🎉 Tocca a te! Aspetta il verdetto…':'🎉 Ti sei prenotato! Aspetta il verdetto…'):q?(pos>0?'⏳ Sei prenotato: '+pos+'° in coda · ⚡ '+esc(w.name)+' sta rispondendo':'⚡ '+esc(w.name)+' sta rispondendo: prenotati per la prossima!'):'⚡ '+esc(w.name)+' si è prenotato'}
  else if(!el)msg=R.retry==='mai'?'Hai sbagliato: su questa domanda non puoi più prenotarti.':'Hai sbagliato: aspetta che tutti abbiano sbagliato.';
  else msg='Premi appena sai la risposta!';
@@ -206,7 +207,7 @@ function pulsGuest(R,list,big){
  if(R.phase==='end')return h+podiumHtml(list,R)+'<div class="card"><b>Classifica finale</b>'+pBoard(list,R)+'</div>';
  if(R.phase!=='play')return h+`<div class="card" style="text-align:center"><div class="bzname">In attesa…</div>${big?`<div class="mu">Scegli la stanza <b>${esc(R.name)}</b> per entrare</div>`:''}</div><div class="card"><b>In stanza (${list.length})</b><div>${list.map(p=>dot(R,p.id)+esc(p.name)).join(' · ')||'—'}</div></div>`;
  const bz=buzzers(R),w=bz[0];
- h+=`<div class="card" style="text-align:center">${qHtml(R,false)}${tHtml(R)}`+(w?winHtml(R,w):(R.st==='timeout'||expired(R))?'<div class="bzname">⏱ Tempo scaduto</div>':R.st==='exhausted'?'<div class="bzname">Hanno sbagliato tutti</div>':'<div class="bzname">🔴 Pulsanti aperti!</div>')+'</div>';
+ h+=`<div class="card" style="text-align:center">${qHtml(R,false)}${tHtml(R)}`+(R.st==='wait'&&R.verdict?verdHtml(R):w?winHtml(R,w):(R.st==='timeout'||expired(R))?'<div class="bzname">⏱ Tempo scaduto</div>':R.st==='exhausted'?'<div class="bzname">Hanno sbagliato tutti</div>':'<div class="bzname">🔴 Pulsanti aperti!</div>')+'</div>';
  return h+orderHtml(R,bz)+'<div class="card"><b>Classifica</b>'+pBoard(list,R)+'</div>'}
 function pulsAdmin(R,list){
  const ph=R.phase,rq=roomQs(R),bz=ph==='play'?buzzers(R):[],w=bz[0],rt=R.retry||'subito',tm=R.tmode||'none';
@@ -215,28 +216,32 @@ function pulsAdmin(R,list){
  if(ph==='lobby')h+=`<div class="card"><b>Impostazioni</b><div class="mu">Dopo una risposta sbagliata</div><select id="prt">${Object.entries(RT).map(([k,v])=>`<option value="${k}" ${k===rt?'selected':''}>${v}</option>`).join('')}</select><div class="mu" style="margin-top:8px">Timer</div><select id="ptmode"><option value="none" ${tm==='none'?'selected':''}>Nessun timer</option><option value="question" ${tm==='question'?'selected':''}>Un timer per ogni domanda</option><option value="total" ${tm==='total'?'selected':''}>Un unico timer per tutte le domande</option></select>${tm!=='none'?`<div class="mu">${tm==='total'?'Secondi totali':'Secondi per domanda'}</div><input id="ptsec" type="number" min="5" value="${R.tsecs||30}">`:''}<div class="mu" style="margin-top:8px">Domande collegate a questa stanza: ${rq.length||'nessuna (gioco libero, numerazione senza testo)'}</div><button id="pgo" class="g" style="width:100%;margin-top:8px">▶ Avvia gioco</button></div>`;
  if(ph==='play'){const last=rq.length&&R.idx+1>=rq.length,wr=(R.wrong||[]).map(id=>{const p=players.find(z=>z.id===id);return p?esc(p.name):''}).filter(Boolean).join(', ');
   h+=`<div class="card">${qHtml(R,true)}${tHtml(R)}<div class="mu">${RT[rt]}${wr?' · hanno sbagliato: '+wr:''}</div>`
-  +(w?`<div class="card" style="text-align:center;margin:10px 0">${winHtml(R,w)}<div class="row" style="margin-top:8px"><button id="pbok" class="g">✅ Giusta</button><button id="pbko">❌ Sbagliata</button></div></div>`:(R.st==='timeout'||expired(R))?'<div class="mu"><b>⏱ Tempo scaduto</b></div>':R.st==='exhausted'?'<div class="mu"><b>Hanno sbagliato tutti</b></div>':'<div class="mu"><b>Pulsanti aperti…</b> nessuno ha ancora premuto</div>')
+  +(R.st==='wait'?`<div class="card" style="text-align:center;margin:10px 0">${verdHtml(R)}<button id="prs" class="g" style="width:100%;margin-top:8px">▶ Riparti</button></div>`:w?`<div class="card" style="text-align:center;margin:10px 0">${winHtml(R,w)}<div class="row" style="margin-top:8px"><button id="pbok" class="g">✅ Giusta</button><button id="pbko">❌ Sbagliata</button></div></div>`:(R.st==='timeout'||expired(R))?'<div class="mu"><b>⏱ Tempo scaduto</b></div>':R.st==='exhausted'?'<div class="mu"><b>Hanno sbagliato tutti</b></div>':'<div class="mu"><b>Pulsanti aperti…</b> nessuno ha ancora premuto</div>')
   +`<div class="row" style="margin-top:8px"><button id="pbn" class="s">${last?'Salta e concludi':'Salta / prossima domanda'}</button></div></div>`
   +`<div class="card"><b>Punti se la domanda non li specifica</b><select id="pp">${[1,5,10,20,50,100,200,500,1000].map(v=>`<option value="${v}" ${v===pv?'selected':''}>${v}</option>`).join('')}</select></div>`+orderHtml(R,bz)}
  if(ph==='end')h+=podiumHtml(list,R)+'<div class="card"><b>Classifica finale</b>'+pBoard(list,R)+'<div style="margin-top:8px"><button id="dl1" class="g">⬇ CSV classifica</button></div></div>';
  else h+='<div class="card"><b>Classifica live</b>'+pBoard(list,R)+'</div>';
  return h}
-function pmark(ok){const R=S(),w=R&&buzzers(R)[0];if(!w)return;const x=pq(R),sc={...(R.sc||{})},c={p:0,k:0,e:0,...(sc[w.id]||{})};
- if(ok){c.p+=(x&&x.pts)||pv;c.k++;sc[w.id]=c;return padv(R,{sc})}
+function pmark(ok){const R=S(),w=R&&buzzers(R)[0];if(!w||R.st==='wait')return;const x=pq(R),sc={...(R.sc||{})},c={p:0,k:0,e:0,...(sc[w.id]||{})};
+ if(ok){c.p+=(x&&x.pts)||pv;c.k++;sc[w.id]=c;return pwait(R,padvU(R,{sc}),{ok:true,name:w.name})}
  c.e++;c.p-=(x&&x.neg)||0;sc[w.id]=c;
  const rt=R.retry||'subito',wr0=[...(R.wrong||[]),w.id],all=players.filter(p=>p.room===R.id),allW=all.length>0&&all.every(p=>wr0.includes(p.id));
  const q=isQ(R),rest=q?buzzers(R).slice(1):[];
  const u={sc,round:q?(R.round||0):(R.round||0)+1,wrong:(rt==='tutti'&&allW)?[]:wr0,tleft:remaining(R)};
  if(q)u.used=[...(R.used||[]),w.id+'@'+w.t];
  if(rt==='mai'&&allW){u.st='exhausted';u.tstart=0}else if(q&&rest.length){u.st='held';u.tstart=0}else{u.st='open';u.tstart=(R.tmode||'none')==='none'?0:Date.now()}
- setRoom(u)}
-function padv(R,extra){const rq=roomQs(R),n=R.idx+1,tm=R.tmode||'none';
- if(rq.length&&n>=rq.length)return setRoom({...extra,phase:'end',st:'done',tstart:0,tleft:remaining(R)});
+ pwait(R,u,{ok:false,name:w.name})}
+function padvU(R,extra){const rq=roomQs(R),n=R.idx+1,tm=R.tmode||'none';
+ if(rq.length&&n>=rq.length)return {...extra,phase:'end',st:'done',tstart:0,tleft:remaining(R)};
  const u={...extra,idx:n,round:(R.round||0)+1,st:'open',wrong:[],used:[]};
  if(tm==='question'){u.tleft=(R.tsecs||30)*1000;u.tstart=Date.now()}
  else if(tm==='total'){u.tleft=remaining(R);u.tstart=Date.now()}
  else{u.tleft=0;u.tstart=0}
- return setRoom(u)}
+ return u}
+const padv=(R,e)=>setRoom(padvU(R,e));
+const verdHtml=R=>{const v=R.verdict||{};return '<div class="bzname">'+(v.ok?'✅ Risposta giusta':'❌ Risposta sbagliata')+'<div class="mu">'+esc(v.name||'')+'</div></div>'};
+function pwait(R,u,v){if(u.phase==='end'||u.st==='exhausted')return setRoom(u);return setRoom({sc:u.sc,st:'wait',tstart:0,tleft:remaining(R),pend:u,verdict:v})}
+function pgo2(){const R=S();if(!R||R.st!=='wait')return;const u={...(R.pend||{})},tm=R.tmode||'none';if(u.st==='open')u.tstart=tm==='none'?0:Date.now();setRoom({...u,pend:null,verdict:null})}
 function ptick(R){const t=$('#ptm');if(t)t.textContent=fmtT(remaining(R));
  if(R.phase==='play'){const k=R.id+'|'+R.round+'|'+R.st+'|'+expired(R);if(k!==pEnd){pEnd=k;if(expired(R))render(true)}}}
 const pk={};
@@ -430,7 +435,7 @@ function bind(){
   const r=await db.collection('rooms').add({locked:true,name:n,createdAt:Date.now(),phase:'lobby',idx:0,startedAt:0,num:Math.max(0,...rooms.map(r=>r.num||0))+1,ord:'same',kind:'pulsantone',maxSingles:a>0?a:0,maxGroups:g>0?g:0,round:0,st:'open',wrong:[],tleft:0,tstart:0,retry:'subito',tmode:'none',tsecs:30,col:{},sc:{}});await db.doc('roomSecrets/'+r.id).set({pw:pw0});ls.set('qpw_'+r.id,pw0);sel=r.id;render(true)});
  on('#cpw',async()=>{const v=prompt('Nuova password per la stanza (chi è già dentro resta dentro):');if(!v||!v.trim())return;await db.doc('roomSecrets/'+sel).set({pw:v.trim()});await setRoom({locked:true});ls.set('qpw_'+sel,v.trim());render(true)});
  on('#pgo',()=>{const R=S(),tm=R.tmode||'none';setRoom({phase:'play',idx:0,round:(R.round||0)+1,st:'open',wrong:[],used:[],tleft:tm==='none'?0:(R.tsecs||30)*1000,tstart:tm==='none'?0:Date.now()})});
- on('#pbok',()=>pmark(true));on('#pbko',()=>pmark(false));on('#pbn',()=>padv(S(),{}));
+ on('#pbok',()=>pmark(true));on('#prs',pgo2);on('#pbko',()=>pmark(false));on('#pbn',()=>padv(S(),{}));
 }
 applyTheme();
 render();
