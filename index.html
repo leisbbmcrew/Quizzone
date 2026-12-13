@@ -120,7 +120,8 @@ const pRank=(list,R)=>list.map(p=>{const c=(R&&R.sc&&R.sc[p.id])||{};return{id:p
 const rk=(list,R)=>R&&R.kind==='pulsantone'?pRank(list,R):rank(list);
 function pBoard(list,R){const b=pRank(list,R);if(!b.length)return '<p class="mu">Nessun partecipante.</p>';return '<div class="wrap"><table><tr><th>#</th><th>Nome</th><th>Punti</th><th>Giuste</th><th>Sbagl.</th></tr>'+b.map((r,i)=>`<tr><td>${i+1}</td><td>${dot(R,r.id)}${esc(r.name)}</td><td>${r.pts}</td><td>${r.ok}</td><td>${r.er}</td></tr>`).join('')+'</table></div>'}
 const tmOf=b=>b&&b.t&&b.t.toMillis?b.t.toMillis():9e15;
-const buzzers=R=>players.filter(p=>p.room===R.id&&p.answers&&p.answers.buzz&&p.answers.buzz.r===R.round).map(p=>({id:p.id,name:p.name+(p.mode==='gruppo'?' 👥':''),t:tmOf(p.answers.buzz)})).sort((a,b)=>a.t-b.t);
+const isQ=R=>R.retry==='coda';
+const buzzers=R=>players.filter(p=>p.room===R.id&&p.answers&&p.answers.buzz&&p.answers.buzz.r===R.round&&!(R.used||[]).includes(p.id+'@'+tmOf(p.answers.buzz))).map(p=>({id:p.id,name:p.name+(p.mode==='gruppo'?' 👥':''),t:tmOf(p.answers.buzz)})).sort((a,b)=>a.t-b.t);
 function podiumHtml(list,R){const b=rk(list,R);if(!b.length)return '';const m=['🥇','🥈','🥉'],c=(i,k)=>b[i]?`<div class="${k}"><div style="font-size:28px">${m[i]}</div><b>${esc(b[i].name)}</b><span class="mu">${b[i].pts} pt</span></div>`:'';
  return `<div class="card" style="text-align:center"><h2 style="margin-top:0">${esc(TH().end)}</h2><div class="mu">Complimenti a ${esc(b[0].name)} e a tutti i partecipanti!</div><div class="pod">${c(1,'p2')}${c(0,'p1')}${c(2,'p3')}</div></div>`}
 function csv(R){const rs=R?[R]:rooms,rows=[['Stanza','Posizione','Nome','Punti','Giuste','Tempo totale (s)'],...rs.flatMap(rm=>rk(players.filter(p=>p.room===rm.id),rm).map((x,i)=>[rm.name,i+1,x.name,x.pts,x.ok,(x.ms/1000).toFixed(1)]))];
@@ -171,13 +172,13 @@ const remaining=R=>R.tstart?Math.max(0,(R.tleft||0)-(now-R.tstart)):(R.tleft||0)
 const fmtT=ms=>{const t=Math.ceil(ms/1000);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
 const pq=R=>roomQs(R)[R.idx];
 const pscore=(R,id)=>(R.sc&&R.sc[id])||{p:0,k:0,e:0};
-const elig=(R,id)=>(R.retry||'subito')==='subito'||!(R.wrong||[]).includes(id);
+const elig=(R,id)=>['subito','coda'].includes(R.retry||'subito')||!(R.wrong||[]).includes(id);
 const expired=R=>(R.tmode||'none')!=='none'&&remaining(R)<=0;
 const ansOf=x=>(!x.type||x.type==='mc')?(x.options||[])[x.correct]:(x.answers||[])[0]||'';
-const RT={subito:'Dopo un errore può ripremere subito',tutti:'Dopo un errore attende che tutti abbiano sbagliato',mai:'Dopo un errore non può più prenotarsi'};
+const RT={subito:'Dopo un errore può ripremere subito',coda:'Coda continua: ci si prenota anche mentre qualcuno risponde (chi sbaglia può rimettersi in coda)',tutti:'Dopo un errore attende che tutti abbiano sbagliato',mai:'Dopo un errore non può più prenotarsi'};
 
-async function buzz(){const R=S();if(!R||R.kind!=='pulsantone'||R.phase!=='play'||R.st!=='open'||!me)return;if(!elig(R,uid)||buzzers(R).length||expired(R))return;
- const b=me.answers&&me.answers.buzz;if(b&&b.r===R.round)return;
+async function buzz(){const R=S();if(!R||R.kind!=='pulsantone'||R.phase!=='play'||!me)return;const q=isQ(R);if(q?(R.st!=='open'&&R.st!=='held'):R.st!=='open')return;if(!elig(R,uid)||expired(R))return;
+ if(!q&&buzzers(R).length)return;if(buzzers(R).some(b=>b.id===uid))return;
  try{await meRef.update({answers:{...(me.answers||{}),buzz:{r:R.round,t:serverTimestamp()}}})}catch(e){alert('Prenotazione non registrata.')}}
 function isFull(r,m){if(r.kind!=='pulsantone')return false;const g=m==='gruppo',n=players.filter(p=>p.room===r.id&&(p.mode==='gruppo')===g).length,mx=g?r.maxGroups:r.maxSingles;return mx>0&&n>=mx}
 function capTxt(r){const s=players.filter(p=>p.room===r.id&&p.mode!=='gruppo').length,g=players.filter(p=>p.room===r.id&&p.mode==='gruppo').length;return `👤 Singoli ${s}${r.maxSingles>0?'/'+r.maxSingles:''} · 👥 Gruppi ${g}${r.maxGroups>0?'/'+r.maxGroups:''}`}
@@ -191,15 +192,15 @@ function tHtml(R){return (R.tmode||'none')!=='none'?`<div class="timer" id="ptm"
 function winHtml(R,w){return `<div class="mu">Si è prenotato</div><div class="bzname" style="color:${colOf(R,w.id)||'inherit'}">🔴 ${esc(w.name)}</div>`}
 function pulsPlayer(R,list){
  if(R.phase==='end')return podiumHtml(list,R)+statBox(R,uid)+'<div class="card"><b>Classifica finale</b>'+pBoard(list,R)+'</div>';
- const pl=R.phase==='play',bz=pl?buzzers(R):[],w=bz[0],el=elig(R,uid),exp=pl&&expired(R);
- const can=pl&&R.st==='open'&&!w&&el&&!exp,c=colOf(R,uid);let msg;
+ const pl=R.phase==='play',bz=pl?buzzers(R):[],w=bz[0],el=elig(R,uid),exp=pl&&expired(R),q=isQ(R);
+ const can=pl&&(R.st==='open'||(q&&R.st==='held'))&&(q?!bz.some(b=>b.id===uid):!w)&&el&&!exp,c=colOf(R,uid);let msg;
  if(!pl)msg='Aspetta che l\'host avvii il gioco…';
  else if(R.st==='timeout'||exp)msg='⏱ Tempo scaduto';
  else if(R.st==='exhausted')msg='Hanno sbagliato tutti: si passa avanti';
- else if(w)msg=w.id===uid?'🎉 Ti sei prenotato! Aspetta il verdetto…':'⚡ '+esc(w.name)+' si è prenotato';
+ else if(w){const pos=bz.findIndex(b=>b.id===uid);msg=w.id===uid?(q?'🎉 Tocca a te! Aspetta il verdetto…':'🎉 Ti sei prenotato! Aspetta il verdetto…'):q?(pos>0?'⏳ Sei prenotato: '+pos+'° in coda · ⚡ '+esc(w.name)+' sta rispondendo':'⚡ '+esc(w.name)+' sta rispondendo: prenotati per la prossima!'):'⚡ '+esc(w.name)+' si è prenotato'}
  else if(!el)msg=R.retry==='mai'?'Hai sbagliato: su questa domanda non puoi più prenotarti.':'Hai sbagliato: aspetta che tutti abbiano sbagliato.';
  else msg='Premi appena sai la risposta!';
- return `<div class="card" style="text-align:center">${pl?qHtml(R,false)+tHtml(R):''}<button class="bz" id="bz" style="${c?'--bc:'+c:''}" ${can?'':'disabled'}>${can?'PREMI!':c?'🔴':'…'}</button><p><b>${msg}</b></p></div>`+statBox(R,uid)+'<div class="card"><b>Classifica</b>'+pBoard(list,R)+'</div>'}
+ return `<div class="card" style="text-align:center">${pl?qHtml(R,false)+tHtml(R):''}<button class="bz" id="bz" style="${c?'--bc:'+c:''}" ${can?'':'disabled'}>${can?(q&&w?'PRENOTATI!':'PREMI!'):c?'🔴':'…'}</button><p><b>${msg}</b></p></div>`+statBox(R,uid)+'<div class="card"><b>Classifica</b>'+pBoard(list,R)+'</div>'}
 function pulsGuest(R,list,big){
  let h=big?`<div class="row" style="align-items:center"><div class="mu">${TH().e} ${esc(TH().title)} · ${esc(R.name)}</div><button class="s" id="px" style="flex:0 0 auto">✕ Chiudi</button></div>`:`<div class="card"><b>Anteprima: cosa vedono i guest</b><div class="mu">Pulsantone #${R.num||'–'} ${esc(R.name)}</div></div>`;
  if(R.phase==='end')return h+podiumHtml(list,R)+'<div class="card"><b>Classifica finale</b>'+pBoard(list,R)+'</div>';
@@ -224,12 +225,14 @@ function pmark(ok){const R=S(),w=R&&buzzers(R)[0];if(!w)return;const x=pq(R),sc=
  if(ok){c.p+=(x&&x.pts)||pv;c.k++;sc[w.id]=c;return padv(R,{sc})}
  c.e++;c.p-=(x&&x.neg)||0;sc[w.id]=c;
  const rt=R.retry||'subito',wr0=[...(R.wrong||[]),w.id],all=players.filter(p=>p.room===R.id),allW=all.length>0&&all.every(p=>wr0.includes(p.id));
- const u={sc,round:(R.round||0)+1,wrong:(rt==='tutti'&&allW)?[]:wr0,tleft:remaining(R)};
- if(rt==='mai'&&allW){u.st='exhausted';u.tstart=0}else{u.st='open';u.tstart=(R.tmode||'none')==='none'?0:Date.now()}
+ const q=isQ(R),rest=q?buzzers(R).slice(1):[];
+ const u={sc,round:q?(R.round||0):(R.round||0)+1,wrong:(rt==='tutti'&&allW)?[]:wr0,tleft:remaining(R)};
+ if(q)u.used=[...(R.used||[]),w.id+'@'+w.t];
+ if(rt==='mai'&&allW){u.st='exhausted';u.tstart=0}else if(q&&rest.length){u.st='held';u.tstart=0}else{u.st='open';u.tstart=(R.tmode||'none')==='none'?0:Date.now()}
  setRoom(u)}
 function padv(R,extra){const rq=roomQs(R),n=R.idx+1,tm=R.tmode||'none';
  if(rq.length&&n>=rq.length)return setRoom({...extra,phase:'end',st:'done',tstart:0,tleft:remaining(R)});
- const u={...extra,idx:n,round:(R.round||0)+1,st:'open',wrong:[]};
+ const u={...extra,idx:n,round:(R.round||0)+1,st:'open',wrong:[],used:[]};
  if(tm==='question'){u.tleft=(R.tsecs||30)*1000;u.tstart=Date.now()}
  else if(tm==='total'){u.tleft=remaining(R);u.tstart=Date.now()}
  else{u.tleft=0;u.tstart=0}
@@ -242,7 +245,7 @@ function padmin(){rooms.filter(r=>r.kind==='pulsantone').forEach(r=>{
  players.filter(p=>p.room===r.id&&col[p.id]==null).forEach(p=>{let i=0;while(used.has(i))i++;col[p.id]=i;used.add(i);chg=true});
  if(chg){const k=r.id+'|c|'+Object.keys(col).length;if(!pk[k]){pk[k]=1;ref.update({col}).catch(()=>{})}}
  if(r.phase!=='play'||r.st!=='open')return;
- const key=r.id+'|'+r.round+'|'+r.idx;
+ const key=r.id+'|'+r.round+'|'+r.idx+'|'+(r.used||[]).length;
  if(buzzers(r).length){if(pk[key]!=='h'){pk[key]='h';ref.update({st:'held',tleft:remaining(r),tstart:0}).catch(()=>{})}return}
  if(expired(r)&&pk[key]!=='t'){pk[key]='t';ref.update(r.tmode==='total'?{phase:'end',st:'timeout',tstart:0,tleft:0}:{st:'timeout',tstart:0,tleft:0}).catch(()=>{})}})}
 function startView(){return `<div class="card"><b>Come vuoi giocare?</b><div class="tabs"><button data-m="singolo" class="${mode==='singolo'?'on':''}">👤 Singolo</button><button data-m="gruppo" class="${mode==='gruppo'?'on':''}">👥 Gruppo</button></div><input id="nm" maxlength="24" value="${esc(nick)}" placeholder="${mode==='singolo'?'Il tuo nick':'Nome della squadra'}">${err?`<p style="color:var(--red)">${esc(err)}</p>`:''}<button id="go" style="width:100%;margin-top:6px">Continua</button></div>`}
@@ -416,7 +419,7 @@ function bind(){
  on('#rv',()=>setRoom({phase:'reveal'}));
  on('#en',()=>setRoom({phase:'end'}));
  on('#rs',async()=>{if(!confirm('Azzerare punteggi e ripartire da capo in questa stanza?'))return;
-  for(const p of players.filter(p=>p.room===sel))await db.doc('players/'+p.id).update({answers:{}});await setRoom({phase:'lobby',idx:0,startedAt:0,...(S()&&S().kind==='pulsantone'?{round:0,st:'open',wrong:[],tleft:0,tstart:0,sc:{}}:{})})});
+  for(const p of players.filter(p=>p.room===sel))await db.doc('players/'+p.id).update({answers:{}});await setRoom({phase:'lobby',idx:0,startedAt:0,...(S()&&S().kind==='pulsantone'?{round:0,st:'open',wrong:[],used:[],tleft:0,tstart:0,sc:{}}:{})})});
  on('#dr',async()=>{if(!confirm('Eliminare la stanza? I giocatori dovranno sceglierne un\'altra.'))return;
   for(const p of players.filter(p=>p.room===sel))await db.doc('players/'+p.id).update({room:null,answers:{}});await db.doc('rooms/'+sel).delete();await db.doc('roomSecrets/'+sel).delete().catch(()=>{});sel=null});
  on('#all',async()=>{if(!confirm('Cancellare tutti i partecipanti registrati?'))return;
@@ -426,7 +429,7 @@ function bind(){
  on('#pa0',async()=>{const n=$('#pn').value.trim();if(!n)return alert('Scrivi il nome della stanza.');const pw0=$('#ppw').value.trim();if(!pw0)return alert('Scrivi la password della stanza.');const a=parseInt($('#pms').value),g=parseInt($('#pmg').value);
   const r=await db.collection('rooms').add({locked:true,name:n,createdAt:Date.now(),phase:'lobby',idx:0,startedAt:0,num:Math.max(0,...rooms.map(r=>r.num||0))+1,ord:'same',kind:'pulsantone',maxSingles:a>0?a:0,maxGroups:g>0?g:0,round:0,st:'open',wrong:[],tleft:0,tstart:0,retry:'subito',tmode:'none',tsecs:30,col:{},sc:{}});await db.doc('roomSecrets/'+r.id).set({pw:pw0});ls.set('qpw_'+r.id,pw0);sel=r.id;render(true)});
  on('#cpw',async()=>{const v=prompt('Nuova password per la stanza (chi è già dentro resta dentro):');if(!v||!v.trim())return;await db.doc('roomSecrets/'+sel).set({pw:v.trim()});await setRoom({locked:true});ls.set('qpw_'+sel,v.trim());render(true)});
- on('#pgo',()=>{const R=S(),tm=R.tmode||'none';setRoom({phase:'play',idx:0,round:(R.round||0)+1,st:'open',wrong:[],tleft:tm==='none'?0:(R.tsecs||30)*1000,tstart:tm==='none'?0:Date.now()})});
+ on('#pgo',()=>{const R=S(),tm=R.tmode||'none';setRoom({phase:'play',idx:0,round:(R.round||0)+1,st:'open',wrong:[],used:[],tleft:tm==='none'?0:(R.tsecs||30)*1000,tstart:tm==='none'?0:Date.now()})});
  on('#pbok',()=>pmark(true));on('#pbko',()=>pmark(false));on('#pbn',()=>padv(S(),{}));
 }
 applyTheme();
